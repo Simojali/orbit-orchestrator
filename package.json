@@ -1,0 +1,36 @@
+{
+  "name": "orbit-orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A visual map of all your Claude Code projects, with boards, to-dos and live chats",
+  "homepage": "https://github.com/Simojali/orbit-orchestrator",
+  "repository": { "type": "git", "url": "git+https://github.com/Simojali/orbit-orchestrator.git" },
+  "scripts": {
+    "prestart": "npm run build",
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "build": "node scripts/build-board.js",
+    "demo": "node scripts/build-board.js && node scripts/demo.js",
+    "boss": "node scripts/boss.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "express": "^4.22.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "overrides": {
+    "nanoid": "^3.3.18",
+    "lodash-es": "^4.18.1",
+    "katex": "^0.18.2"
+  }
+}

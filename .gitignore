@@ -1,0 +1,18 @@
+node_modules/
+.DS_Store
+
+# secrets and settings
+.env
+
+# your own boards, covers, to-dos and logs
+data/
+logs/
+
+# built by npm run build
+web/board/dist/
+web/board/dist.new/
+
+# personal: plans and instructions for your own Claude
+.claude/
+CLAUDE.md
+PLAN.md

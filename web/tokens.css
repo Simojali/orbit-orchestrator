@@ -1,0 +1,28 @@
+/* Colors, type and page basics shared by the map and the boards. */
+:root {
+  --bg: #0a0b0d;
+  --grid: #1a1d22;
+  --surface: #131518;
+  --surface-2: #191c20;
+  --raise: #1e2126;
+  --border: #23272d;
+  --border-strong: #343941;
+  --text: #e8eaed;
+  --text-2: #b4b9c0;
+  --muted: #7a818b;
+  --faint: #4b515a;
+  --active: #3ecf8e;
+  --waiting: #f2a93b;
+  --error: #f06469;
+  --idle: #5a616b;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --bar-h: 54px;
+  --panel-w: 540px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }

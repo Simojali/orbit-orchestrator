@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Orbit Orchestrator</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='2.7' fill='%23e8eaed'/><g transform='rotate(-28 8 8)'><ellipse cx='8' cy='8' rx='7' ry='3.4' stroke='%239aa1ab' stroke-width='1.2' fill='none'/><circle cx='13.7' cy='6.05' r='2' fill='%233ecf8e'/></g></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 16 16" aria-hidden="true"><circle class="sun" cx="8" cy="8" r="2.7"/><g transform="rotate(-28 8 8)"><ellipse cx="8" cy="8" rx="7" ry="3.4"/><circle class="moon" cx="13.7" cy="6.05" r="1.9"/></g></svg>
+      <span>Orbit <span class="brand-2">Orchestrator</span></span>
+      <span class="conn" id="conn" title="Live connection"><span class="conn-dot"></span><span id="conn-text">Connecting</span></span>
+    </div>
+
+    <div class="filters" id="status-filter" role="tablist" aria-label="Status filter">
+      <button data-status="all" class="on">All <span class="n" data-count="all"></span></button>
+      <button data-status="waiting"><i class="dot s-waiting"></i>Waiting on me <span class="n" data-count="waiting"></span></button>
+      <button data-status="active"><i class="dot s-active"></i>Active <span class="n" data-count="active"></span></button>
+      <button data-status="error"><i class="dot s-error"></i>Error <span class="n" data-count="error"></span></button>
+      <button data-status="idle"><i class="dot s-idle"></i>Idle <span class="n" data-count="idle"></span></button>
+    </div>
+
+    <div class="spacer"></div>
+
+    <button class="boss-btn" id="today" title="Today's to-dos for all projects">Today <span class="td-count" id="today-n"></span></button>
+    <button class="boss-btn" id="boss" hidden title="The chat that runs all your projects"><i class="dot"></i>Boss</button>
+
+    <label class="search">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+      <input id="search" type="search" placeholder="Find a project or session" autocomplete="off" />
+      <kbd>/</kbd>
+    </label>
+  </header>
+
+  <div id="viewport" class="viewport" aria-label="Map of projects and sessions"></div>
+
+  <div class="controls" aria-label="Map controls">
+    <button id="z-out" title="Zoom out">−</button>
+    <button id="z-in" title="Zoom in">+</button>
+    <span class="sep"></span>
+    <button id="z-fit" title="Fit to width (F)">Fit</button>
+    <button id="z-all" class="tree-only" title="Show the whole map">Whole map</button>
+    <span class="sep"></span>
+    <button id="x-sort" title="Put the most recently used projects first. Otherwise projects keep their place.">Sort by recent</button>
+    <button id="x-open" class="tree-only" title="Expand every project">Expand all</button>
+    <button id="x-close" class="tree-only" title="Collapse every project">Collapse all</button>
+    <span class="sep"></span>
+    <span class="views" id="views" role="group" aria-label="View">
+      <button data-view="across" title="Projects side by side, sessions below">Horizontal</button>
+      <button data-view="down" title="Projects in a column, sessions beside them">Vertical</button>
+      <button data-view="boxes" title="Every project at once">Boxes</button>
+    </span>
+  </div>
+
+  <div class="legend" aria-hidden="true">
+    <span><svg viewBox="0 0 28 8"><path d="M0 4h28"/></svg>launched</span>
+    <span><svg viewBox="0 0 28 8"><path d="M0 4h28" stroke-dasharray="5 4"/></svg>forked</span>
+    <span><svg viewBox="0 0 28 8"><path d="M0 4h28" stroke-dasharray="1.5 3.5"/></svg>subagent</span>
+    <span class="lg-todo"><svg viewBox="0 0 28 8"><path d="M0 4h28"/></svg>to-do</span>
+    <span class="hint">Drag or scroll to move · pinch or ⌘ + scroll to zoom</span>
+  </div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
