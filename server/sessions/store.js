@@ -3,23 +3,17 @@
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readSessionSummary, computeStatus, decodeFolderName, clip } from './reader.js';
 import { AppIndex } from './appIndex.js';
+import { Places } from './places.js';
 
 const POLL_MS = 4000;
 const DEBOUNCE_MS = 250;
 const STATUS_RANK = { waiting: 4, error: 3, active: 2, idle: 1 };
-
-const WORKTREE_RE = /[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)/;
-
-export function projectRoot(cwd) {
-  const m = WORKTREE_RE.exec(cwd);
-  if (!m) return { root: cwd, worktree: null };
-  return { root: cwd.slice(0, m.index), worktree: m[1] };
-}
 
 /** Strip markdown symbols for one-line previews. */
 function plain(t) {
@@ -32,6 +26,7 @@ function plain(t) {
 }
 
 function baseName(p) {
+  if (p === os.homedir()) return 'Home folder';
   return p.split(/[\\/]/).filter(Boolean).pop() || p;
 }
 
@@ -44,7 +39,12 @@ function lastUsed(s) {
 export class SessionStore extends EventEmitter {
   constructor({ projectsDir, machine, appSessionsDir }) {
     super();
-    this.dir = projectsDir;
+    this.dirs = [projectsDir].flat(); // Claude can keep sessions in more than one place
+    this.places = new Places();
+    // How the user groups folders. joined: project id -> the project it is shown in. keeps(id): it has
+    // a board, cover or to-dos, so it must not disappear into a repository around it.
+    this.arrange = { grouping: 'repo', joined: {}, keeps: () => false };
+    this.homes = new Map(); // project id -> id of the project it is shown in
     this.app = new AppIndex(appSessionsDir);
     this.machine = machine;
     this.sessions = new Map(); // file -> summary
@@ -53,7 +53,7 @@ export class SessionStore extends EventEmitter {
     this.subFiles = new Set(); // files that are subagent transcripts (all records are sidechain)
     this.projectViews = new Map(); // projectId -> JSON string (for change detection)
     this.timers = new Map();
-    this.watcher = null;
+    this.watchers = [];
     this.poller = null;
   }
 
@@ -63,13 +63,15 @@ export class SessionStore extends EventEmitter {
 
   async listSessionFiles() {
     const out = [];
-    let folders = [];
-    try { folders = await fsp.readdir(this.dir, { withFileTypes: true }); } catch { return out; }
-    for (const d of folders) {
-      if (!d.isDirectory()) continue;
-      let entries = [];
-      try { entries = await fsp.readdir(path.join(this.dir, d.name), { withFileTypes: true }); } catch { continue; }
-      for (const e of entries) if (e.isFile() && e.name.endsWith('.jsonl')) out.push(path.join(this.dir, d.name, e.name));
+    for (const dir of this.dirs) {
+      let folders = [];
+      try { folders = await fsp.readdir(dir, { withFileTypes: true }); } catch { continue; }
+      for (const d of folders) {
+        if (!d.isDirectory()) continue;
+        let entries = [];
+        try { entries = await fsp.readdir(path.join(dir, d.name), { withFileTypes: true }); } catch { continue; }
+        for (const e of entries) if (e.isFile() && e.name.endsWith('.jsonl')) out.push(path.join(dir, d.name, e.name));
+      }
     }
     return out;
   }
@@ -163,7 +165,7 @@ export class SessionStore extends EventEmitter {
   sessionView(s, now = Date.now()) {
     const { status, reason } = computeStatus(s, now);
     const cwd = s.cwd || decodeFolderName(s.folder);
-    const { worktree } = projectRoot(cwd);
+    const { worktree } = this.placeOf(s);
     const app = this.app.lookup(s.sessionId);
     const q = status === 'waiting' ? (s.pending || []).find((x) => x.questions || x.plan != null) : null;
     return {
@@ -227,9 +229,39 @@ export class SessionStore extends EventEmitter {
     return null;
   }
 
+  /** The folder a chat's project is in, before the user's own joining: { root, worktree }. */
+  placeOf(s) {
+    const { grouping, keeps } = this.arrange;
+    return this.places.of(s.cwd || decodeFolderName(s.folder), { grouping, stays: (root) => keeps(this.projectId(root)) });
+  }
+
+  /** The project something saved under an id is shown in now. */
+  homeOf(id) { return this.homes.get(id) || id; }
+
   projects(now = Date.now()) {
     const byId = new Map([...this.sessions.values()].map((s) => [s.sessionId, s]));
-    const rootOf = (s) => projectRoot(s.cwd || decodeFolderName(s.folder)).root;
+    // Folders the user put inside another project, followed to the end. One whose target is gone stands alone again.
+    const roots = new Map(); // project id -> folder
+    const own = new Map(); // session -> project id
+    this.homes = new Map();
+    for (const s of this.sessions.values()) {
+      const { root } = this.placeOf(s);
+      const id = this.projectId(root);
+      roots.set(id, root);
+      own.set(s, id);
+    }
+    const parts = new Map(); // project id -> ids of the projects inside it
+    for (const id of roots.keys()) {
+      let to = id;
+      for (const seen = new Set([id]); ;) {
+        const next = Object.hasOwn(this.arrange.joined, to) ? this.arrange.joined[to] : null;
+        if (!next || !roots.has(next) || seen.has(next)) break;
+        seen.add(to = next);
+      }
+      this.homes.set(id, to);
+      if (to !== id) parts.set(to, [...(parts.get(to) || []), id]);
+    }
+    const rootOf = (s) => roots.get(this.homes.get(own.get(s)));
     const groups = new Map();
     for (const s of this.sessions.values()) {
       const root = rootOf(s);
@@ -269,6 +301,7 @@ export class SessionStore extends EventEmitter {
         machine: this.machine,
         name: baseName(root),
         path: root,
+        parts: (parts.get(this.projectId(root)) || []).map((id) => ({ id, name: baseName(roots.get(id)), path: roots.get(id) })),
         status: lead.status,
         reason: lead.reason,
         leadSessionId: lead.id,
@@ -320,28 +353,34 @@ export class SessionStore extends EventEmitter {
     await this.scan();
     for (const p of this.projects()) this.projectViews.set(p.id, JSON.stringify(p));
 
-    try {
-      // Recursive fs.watch is native on macOS and Windows.
-      this.watcher = fs.watch(this.dir, { recursive: true, persistent: true }, (_ev, filename) => {
-        if (!filename) return;
-        const name = filename.toString();
-        if (!name.endsWith('.jsonl')) return;
-        const parts = name.split(/[\\/]/);
-        if (parts.length === 2) this.debounce(path.join(this.dir, name)); // <folder>/<session>.jsonl
-        else if (parts.length === 4 && parts[2] === 'subagents') {
-          // <folder>/<session>/subagents/agent-x.jsonl: refresh the owning session
-          this.debounce(path.join(this.dir, parts[0], `${parts[1]}.jsonl`));
-        }
-      });
-      this.watcher.on('error', (e) => console.warn('[store] watcher error, polling only:', e.message));
-    } catch (e) {
-      console.warn('[store] fs.watch unavailable, polling only:', e.message);
-    }
+    for (const dir of this.dirs) this.watch(dir);
 
     // Safety net: catches missed events, new folders, and time-based status changes.
     this.poller = setInterval(async () => {
       try { await this.scan(); this.emitChanges(); } catch (e) { console.warn('[store] poll failed', e.message); }
     }, POLL_MS);
+  }
+
+  watch(dir) {
+    if (!fs.existsSync(dir)) return; // polling finds it if it appears later
+    try {
+      // Recursive fs.watch is native on macOS and Windows.
+      const watcher = fs.watch(dir, { recursive: true, persistent: true }, (_ev, filename) => {
+        if (!filename) return;
+        const name = filename.toString();
+        if (!name.endsWith('.jsonl')) return;
+        const parts = name.split(/[\\/]/);
+        if (parts.length === 2) this.debounce(path.join(dir, name)); // <folder>/<session>.jsonl
+        else if (parts.length === 4 && parts[2] === 'subagents') {
+          // <folder>/<session>/subagents/agent-x.jsonl: refresh the owning session
+          this.debounce(path.join(dir, parts[0], `${parts[1]}.jsonl`));
+        }
+      });
+      watcher.on('error', (e) => console.warn('[store] watcher error, polling only:', e.message));
+      this.watchers.push(watcher);
+    } catch (e) {
+      console.warn('[store] fs.watch unavailable, polling only:', e.message);
+    }
   }
 
   debounce(file) {
@@ -353,7 +392,7 @@ export class SessionStore extends EventEmitter {
   }
 
   stop() {
-    this.watcher?.close();
+    for (const w of this.watchers) w.close();
     clearInterval(this.poller);
     for (const t of this.timers.values()) clearTimeout(t);
   }

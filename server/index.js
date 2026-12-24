@@ -1,23 +1,25 @@
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { config, ROOT } from './config.js';
 import { SessionStore } from './sessions/store.js';
-import { BoardStore, sniffImage } from './boards/store.js';
+import { BoardError, BoardStore, ID_RE, sniffImage } from './boards/store.js';
 import { LookStore } from './looks.js';
 import { PrefStore } from './prefs.js';
 import { TodoStore } from './todos.js';
 import { readMessagesPage, readForward, toDisplayItem } from './sessions/reader.js';
 
-const store = new SessionStore({ projectsDir: config.projectsDir, machine: config.machine });
+const store = new SessionStore({ projectsDir: config.projectsDirs, machine: config.machine });
 const boards = new BoardStore(config.boardsDir);
 const looks = new LookStore(config.looksDir);
 const todos = new TodoStore(config.todosFile);
 const prefs = new PrefStore(config.prefsFile);
 /** A project under the name the user gave it on the map, if any. Its folder keeps its own name. */
-const named = (p) => p && { ...p, name: looks.all()[p.id]?.name || p.name };
+const nameOf = (p) => looks.all()[p.id]?.name || p.name;
+const named = (p) => p && { ...p, name: nameOf(p), parts: p.parts.map((x) => ({ ...x, name: nameOf(x) })) };
 const app = express();
 
 // Only answer requests addressed to this machine's loopback name (blocks DNS-rebinding tricks).
@@ -38,7 +40,7 @@ app.use('/board/assets/fonts', express.static(path.join(ROOT, 'node_modules/@exc
 app.use(express.static(path.join(ROOT, 'web'), { index: 'index.html' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, machine: config.machine, projectsDir: config.projectsDir, sessions: store.sessions.size });
+  res.json({ ok: true, machine: config.machine, projectsDirs: config.projectsDirs, sessions: store.sessions.size });
 });
 
 
@@ -83,7 +85,7 @@ app.get('/api/boards/:id', route(async (req, res) => {
   const board = await boards.read(id);
   const project = boardProject(id) || board?.project;
   if (!project) return res.status(404).json({ error: 'Unknown project' });
-  if (board) board.preview = !!boards.summary()[id]?.preview;
+  if (board) board.preview = boards.summaries.has(id)?.preview;
   res.json({ project, board, files: await boards.files(id) });
 }));
 
@@ -96,7 +98,7 @@ app.put('/api/boards/:id', express.json({ limit: '50mb' }), route(async (req, re
 }));
 
 app.put('/api/boards/:id/files/:fid', express.raw({ type: 'image/*', limit: '25mb' }), route(async (req, res) => {
-  if (!boardProject(req.params.id)) return res.status(404).json({ error: 'Unknown project' });
+  if (!boardProject(req.params.id) && !(await boards.read(req.params.id))) return res.status(404).json({ error: 'Unknown project' });
   await boards.saveFile(req.params.id, req.params.fid, String(req.headers['content-type']).split(';')[0], req.body);
   res.json({ ok: true });
 }));
@@ -141,12 +143,60 @@ app.get('/api/looks/:id/image', route(async (req, res) => sendPicture(res, await
 app.get('/api/prefs', (_req, res) => res.json(prefs.prefs));
 app.patch('/api/prefs', express.json({ limit: '100kb' }), route(async (req, res) => { await prefs.update(req.body); res.json({ ok: true }); }));
 
+// ---------- how folders become projects ----------
+
+const arrangement = () => ({
+  grouping: store.arrange.grouping, hidden: prefs.prefs.hidden || [],
+  sources: config.projectsDirs.map((dir) => ({ dir, found: fs.existsSync(dir) })),
+});
+function applyArrangement() {
+  store.arrange = {
+    grouping: prefs.prefs.grouping || 'repo', joined: prefs.prefs.joined || {},
+    keeps: (id) => !!looks.all()[id] || !!boards.summary()[id] || todos.all().some((t) => t.project === id),
+  };
+}
+async function rearrange(patch) {
+  await prefs.update(patch);
+  applyArrangement();
+  store.emitChanges();
+  broadcast({ type: 'arrange', arrange: arrangement() });
+  tellTodos();
+}
+const tiny = express.json({ limit: '10kb' });
+
+app.put('/api/arrange', tiny, route(async (req, res) => { await rearrange({ grouping: req.body?.grouping }); res.json(arrangement()); }));
+
+/** Show a project inside another one ({ into: id }), or on its own again ({ into: null }). Only the map changes. */
+app.put('/api/projects/:id/home', tiny, route(async (req, res) => {
+  const { id } = req.params;
+  const into = req.body?.into ?? null;
+  if (!ID_RE.test(id)) throw new BoardError(400, 'Bad project id');
+  const joined = { ...prefs.prefs.joined };
+  if (into === null) delete joined[id];
+  else {
+    if (into === id || !store.project(id) || !store.project(String(into))) throw new BoardError(400, 'Pick another project');
+    joined[id] = into;
+  }
+  await rearrange({ joined });
+  res.json({ ok: true });
+}));
+
+app.put('/api/projects/:id/hidden', tiny, route(async (req, res) => {
+  const { id } = req.params;
+  if (!ID_RE.test(id)) throw new BoardError(400, 'Bad project id');
+  const rest = (prefs.prefs.hidden || []).filter((x) => x !== id);
+  await rearrange({ hidden: req.body?.hidden ? [...rest, id] : rest });
+  res.json({ ok: true });
+}));
+
 // ---------- to-dos ----------
 
-const tellTodos = () => broadcast({ type: 'todos', todos: todos.all() });
+/** Each to-do under the project that now contains its folder. What is saved doesn't change. */
+const todoList = () => todos.all().map((t) => ({ ...t, project: store.homeOf(t.project) }));
+const tellTodos = () => broadcast({ type: 'todos', todos: todoList() });
 const small = express.json({ limit: '10kb' });
 
-app.get('/api/todos', (_req, res) => res.json({ tasks: todos.all() }));
+app.get('/api/todos', (_req, res) => res.json({ tasks: todoList() }));
 app.post('/api/todos', small, route(async (req, res) => {
   const { project, text, days } = req.body || {};
   if (!boardProject(String(project))) return res.status(400).json({ error: 'Pick a project for this to-do' });
@@ -185,7 +235,7 @@ function broadcast(msg) {
 
 wss.on('connection', (ws) => {
   ws.subs = new Map(); // sessionId -> { offset, busy }
-  send(ws, { type: 'snapshot', machine: config.machine, machines: config.machines, projects: store.projects().map(named), boards: boards.summary(), looks: looks.all(), boss: bossSession(), todos: todos.all() });
+  send(ws, { type: 'snapshot', machine: config.machine, machines: config.machines, projects: store.projects().map(named), boards: boards.summary(), looks: looks.all(), boss: bossSession(), todos: todoList(), arrange: arrangement() });
 
   ws.on('message', (raw) => {
     let msg;
@@ -233,10 +283,12 @@ await boards.load();
 await looks.load();
 await todos.load();
 await prefs.load();
+applyArrangement();
 await store.start();
 server.listen(config.port, config.host, () => {
   console.log(`Orbit Orchestrator (${config.machine}) on http://${config.host}:${config.port}`);
-  console.log(`Reading ${store.sessions.size} sessions from ${config.projectsDir} (read-only)`);
+  const from = config.projectsDirs.filter((d) => fs.existsSync(d));
+  console.log(from.length ? `Reading ${store.sessions.size} sessions from ${from.join(', ')} (read-only)` : `No Claude Code sessions found yet. Looked in ${config.projectsDirs.join(', ')}`);
 });
 
 const shutdown = () => { store.stop(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1000).unref(); };

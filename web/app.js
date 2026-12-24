@@ -7,6 +7,7 @@ import { adoptPrefs, savePref } from './prefs.js';
 import { TodoPanel, call } from './todos.js';
 import { dayKey, habitNote, isDone, repeatText, todayList } from './todo-rules.js';
 import { ProjectPeek } from './agents.js';
+import { ArrangePanel, emptyNote } from './arrange.js';
 import { Customizer, setCoverImage } from './customize.js';
 import { LiveSocket, indexProjects, boardHref } from './live.js';
 
@@ -14,7 +15,9 @@ import { LiveSocket, indexProjects, boardHref } from './live.js';
 try { adoptPrefs(await (await fetch('/api/prefs')).json()); } catch { /* offline */ }
 
 const state = {
-  projects: new Map(),
+  all: new Map(), // every project, hidden ones too
+  projects: new Map(), // the ones on the map
+  arrange: { grouping: 'repo', hidden: [], sources: [] },
   index: new Map(), // session/subagent id -> panel info
   byToolUse: new Map(), // Agent tool_use id -> subagent info
   filter: 'all',
@@ -38,7 +41,9 @@ const ws = new LiveSocket({
   },
   onMessage(msg) {
     if (msg.type === 'snapshot') {
-      state.projects = new Map(msg.projects.map((p) => [p.id, p]));
+      state.all = new Map(msg.projects.map((p) => [p.id, p]));
+      state.arrange = msg.arrange;
+      state.ready = true;
       state.boards = msg.boards || {};
       state.looks = msg.looks || {};
       map.machines = msg.machines || {};
@@ -48,11 +53,15 @@ const ws = new LiveSocket({
       const target = decodeURIComponent(location.hash.slice(1));
       if (target && !panel.isOpen && state.index.has(target)) openTarget(target, { center: true });
     } else if (msg.type === 'project') {
-      state.projects.set(msg.project.id, msg.project);
+      state.all.set(msg.project.id, msg.project);
       refresh();
     } else if (msg.type === 'project-removed') {
-      state.projects.delete(msg.id);
+      state.all.delete(msg.id);
       refresh();
+    } else if (msg.type === 'arrange') {
+      state.arrange = msg.arrange;
+      refresh();
+      customizer.refresh();
     } else if (msg.type === 'boards') {
       state.boards = msg.boards;
       refresh();
@@ -100,7 +109,8 @@ function dressed(p) {
 }
 
 function refresh() {
-  const index = indexProjects(state.projects.values());
+  state.projects = new Map([...state.all].filter(([id]) => !state.arrange.hidden.includes(id)));
+  const index = indexProjects(state.all.values());
   state.index = index.byId;
   state.byToolUse = index.byToolUse;
   const boss = state.index.get(state.boss);
@@ -108,6 +118,9 @@ function refresh() {
   $('#boss').hidden = !boss;
   if (boss) $('#boss').className = `boss-btn s-${boss.status}`;
   map.setProjects(inPlace([...state.projects.values()]).map(dressed));
+  $('.nothing')?.remove();
+  if (state.ready && !state.projects.size) $('#viewport').append(emptyNote(lists()));
+  arrangePanel.refresh();
   renderCounts();
   const left = todayList(state.todos).open.filter((t) => state.projects.has(t.project)).length;
   $('#today-n').textContent = left || '';
@@ -178,10 +191,14 @@ function openTodos(project = null, edit = null) {
 }
 
 const customizer = new Customizer({
+  getProjects: () => inPlace([...state.projects.values()]).map(dressed),
+  onJoined: (id) => map.showProject((p) => p.id === id),
   getProject: (id) => (state.projects.has(id) ? dressed(state.projects.get(id)) : null),
   anchor: (id) => map.els.get(id).getBoundingClientRect(),
   onClose: () => { map.editing = null; map.render(); },
 });
+const lists = () => ({ arrange: state.arrange, projects: [...state.all.values()] });
+const arrangePanel = new ArrangePanel({ button: $('#arrange'), getState: lists });
 const peek = new ProjectPeek({
   getProject: (id) => state.projects.get(id),
   anchor: (id) => map.els.get(id).getBoundingClientRect(),

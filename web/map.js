@@ -201,6 +201,7 @@ export class MapView {
   }
 
   buildTree() {
+    if (!this.projects.length) return []; // the page explains why there is nothing
     const roots = [];
     const byMachine = new Map(Object.keys(this.machines).map((m) => [m, []]));
     for (const p of this.projects) {

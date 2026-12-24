@@ -2,12 +2,15 @@
 // because the Claude app's browser pane forgets its storage when it is reopened. File: data/prefs.json
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { BoardError, writeAtomic } from './boards/store.js';
+import { BoardError, ID_RE, writeAtomic } from './boards/store.js';
 
 const ids = (v) => Array.isArray(v) && v.length <= 1000 && v.every((x) => typeof x === 'string' && x.length <= 60);
 const RULES = {
   order: ids,
   todoProjects: ids,
+  grouping: (v) => ['repo', 'folder'].includes(v), // subfolders of a repository together, or every folder alone
+  hidden: ids,
+  joined: (v) => !!v && typeof v === 'object' && Object.entries(v).length <= 1000 && Object.entries(v).flat().every((x) => ID_RE.test(x)),
   view: (v) => ['across', 'down', 'boxes'].includes(v),
   boardTheme: (v) => ['light', 'dark'].includes(v),
 };

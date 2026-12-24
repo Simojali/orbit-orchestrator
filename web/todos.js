@@ -34,7 +34,7 @@ export function repeatPicker(days, onChange = () => {}, { days: pickDays = true 
 }
 
 /** The project's cover, small. */
-function miniCover(p) {
+export function miniCover(p) {
   const look = resolveLook(p);
   return look.src ? el('img', { src: look.src, alt: '', class: look.mode === 'board' && look.theme === 'light' ? 'light' : '' })
     : el('span', { class: 'td-mark', style: { background: look.color } }, look.icon || initials(p.name));

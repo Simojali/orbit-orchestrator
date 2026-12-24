@@ -1,0 +1,29 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+        node: [20, 24]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Demo starts and shows its projects
+        shell: bash
+        run: |
+          node scripts/demo.js & pid=$!
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:4320/api/health && break; sleep 0.5; done
+          curl -sf http://127.0.0.1:4320/api/projects | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=JSON.parse(s).projects.map(p=>p.name);console.log(n);if(n.length!==8)process.exit(1)})'
+          kill $pid

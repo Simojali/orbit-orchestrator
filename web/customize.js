@@ -3,6 +3,8 @@
 
 import { $, el } from './util.js';
 import { COLORS, autoColor, resolveLook } from './looks.js';
+import { miniCover } from './todos.js';
+import { setHidden, setHome } from './arrange.js';
 
 const ICONS = ['🎬', '🎨', '📚', '🛠️', '🚀', '💡', '🛒', '💬', '🏠', '🎮', '🧶', '💼', '📈', '🧠', '🎵', '📸', '🕌', '🍿', '🌍', '⭐'];
 const MAX_SIDE = 900;
@@ -32,8 +34,8 @@ export async function setCoverImage(projectId, file) {
 
 export class Customizer {
   /** getProject(id): current project with its look; anchor(id): the card's rectangle on screen. */
-  constructor({ getProject, anchor, onClose }) {
-    Object.assign(this, { getProject, anchor, onClose, id: null });
+  constructor({ getProject, getProjects, anchor, onClose, onJoined }) {
+    Object.assign(this, { getProject, getProjects, anchor, onClose, onJoined, id: null, joining: false });
     this.file = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { this.upload(this.file.files[0]); this.file.value = ''; } });
     this.root = el('div', { class: 'cz', role: 'dialog', 'aria-label': 'Customize project', hidden: true });
     document.body.append(this.root, this.file);
@@ -47,6 +49,7 @@ export class Customizer {
 
   open(id) {
     this.id = id;
+    this.joining = false;
     this.error = '';
     this.render();
     this.root.hidden = false;
@@ -69,7 +72,7 @@ export class Customizer {
 
   /** Called when looks change, here or in another tab. Leaves a field alone while it is being typed in. */
   refresh() {
-    if (this.id && !this.root.contains(document.activeElement?.closest?.('input'))) this.render();
+    if (this.id && !this.joining && !this.root.contains(document.activeElement?.closest?.('input'))) this.render();
   }
 
   async save(patch) {
@@ -90,6 +93,7 @@ export class Customizer {
   render() {
     const p = this.getProject(this.id);
     if (!p) { this.close(); return; }
+    if (this.joining) { this.renderJoin(p); return; }
     const look = p.look || {};
     const cover = look.cover || 'board';
     const now = resolveLook(p);
@@ -134,10 +138,43 @@ export class Customizer {
         },
       })),
 
+      el('div', { class: 'cz-label' }, 'On the map'),
+      ...p.parts.map((x) => el('div', { class: 'ar-row' }, el('span', { dir: 'auto', title: x.path }, `Includes ${x.name}`),
+        el('button', { type: 'button', class: 'link', 'data-k': `part-${x.id}`, onclick: () => this.run(() => setHome(x.id, null)) }, 'Separate'))),
+      el('div', { class: 'cz-map' },
+        el('button', { type: 'button', class: 'btn', 'data-k': 'join', onclick: () => { this.joining = true; this.render(); } }, 'Put inside another project'),
+        el('button', { type: 'button', class: 'btn', 'data-k': 'hide', onclick: () => this.run(() => setHidden(p.id, true), true) }, 'Hide')),
+
       el('div', { class: 'cz-foot' }, el('span', { class: 'cz-error', role: 'alert', hidden: !this.error }, this.error),
         Object.keys(look).length ? el('button', { type: 'button', class: 'link', 'data-k': 'reset', onclick: () => this.save({ name: null, color: null, icon: null, cover: null, position: null }) }, 'Reset to default') : null),
     ].filter(Boolean));
     if (focused) this.root.querySelector(`[data-k="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** Choose the project this one goes into, by its cover or name. */
+  renderJoin(p) {
+    const search = el('input', { type: 'text', placeholder: 'Find a project', autocomplete: 'off', 'aria-label': 'Find a project', oninput: () => draw() });
+    const grid = el('div', { class: 'pp-grid' });
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const list = this.getProjects().filter((x) => x.id !== p.id && x.name.toLowerCase().includes(q));
+      grid.replaceChildren(...(list.length ? list.map((x) => el('button', {
+        type: 'button', class: 'pp-item', title: x.path, onclick: () => this.run(() => setHome(p.id, x.id), true).then((ok) => ok && this.onJoined(x.id)),
+      }, miniCover(x), el('span', { dir: 'auto' }, x.name))) : [el('p', {}, 'No project with that name.')]));
+    };
+    draw();
+    this.root.replaceChildren(
+      el('div', { class: 'cz-head' }, el('b', { dir: 'auto' }, `Put ${p.name} inside…`), el('button', { type: 'button', class: 'link', onclick: () => { this.joining = false; this.render(); } }, 'Back')),
+      el('p', {}, 'Its chats and to-dos move there on the map. No folder changes. Its board is kept and comes back if you separate them.'),
+      search, grid, el('span', { class: 'cz-error', role: 'alert', hidden: !this.error }, this.error));
+    search.focus({ preventScroll: true });
+  }
+
+  async run(fn, close = false) {
+    const id = this.id;
+    try { await fn(); } catch (e) { this.fail(e instanceof TypeError ? 'Not saved: Orbit isn’t answering.' : e.message); return false; }
+    if (close && this.id === id) this.close();
+    return true;
   }
 
   position(v) {

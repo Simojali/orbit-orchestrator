@@ -2,6 +2,7 @@
   "name": "orbit-orchestrator",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "A visual map of all your Claude Code projects, with boards, to-dos and live chats",
   "homepage": "https://github.com/Simojali/orbit-orchestrator",
@@ -13,7 +14,7 @@
     "build": "node scripts/build-board.js",
     "demo": "node scripts/build-board.js && node scripts/demo.js",
     "boss": "node scripts/boss.js",
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"

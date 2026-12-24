@@ -28,6 +28,18 @@ const machine = tag(process.env.MACHINE).length > 1 ? tag(process.env.MACHINE) :
 // Computers to show as "not connected yet", e.g. PLANNED_MACHINES=PC:Windows PC
 const planned = Object.fromEntries((process.env.PLANNED_MACHINES || '').split(',').map((x) => x.split(':')).filter(([t]) => tag(t).length > 1).map(([t, name]) => [tag(t), (name || t).trim()]));
 
+const untilde = (p) => (/^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p);
+
+/** Folders Claude Code keeps sessions in. Set by hand, or the usual places. */
+export function sessionDirs(env = process.env) {
+  const set = (env.CLAUDE_PROJECTS_DIR || '').split(path.delimiter).map((x) => x.trim()).filter(Boolean).map(untilde);
+  const homes = [env.CLAUDE_CONFIG_DIR && untilde(env.CLAUDE_CONFIG_DIR), path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.config', 'claude')].filter(Boolean);
+  // Naming the Claude folder itself, such as ~/.claude-work, works too.
+  const dirs = set.length ? set.map((d) => (fs.existsSync(path.join(d, 'projects')) && path.basename(d) !== 'projects' ? path.join(d, 'projects') : d)) : homes.map((d) => path.join(d, 'projects'));
+  const real = (d) => { try { return fs.realpathSync(d); } catch { return path.resolve(d); } };
+  return [...new Map(dirs.map((d) => [real(d), path.resolve(d)])).values()];
+}
+
 export const config = {
   port: Number(process.env.PORT || 4317),
   host: process.env.HOST || '127.0.0.1',
@@ -38,5 +50,5 @@ export const config = {
   todosFile: process.env.TODOS_FILE || path.join(ROOT, 'data', 'todos.json'),
   prefsFile: process.env.PREFS_FILE || path.join(ROOT, 'data', 'prefs.json'),
   looksDir: process.env.LOOKS_DIR || path.join(ROOT, 'data', 'looks'),
-  projectsDir: process.env.CLAUDE_PROJECTS_DIR || path.join(os.homedir(), '.claude', 'projects'),
+  projectsDirs: sessionDirs(),
 };

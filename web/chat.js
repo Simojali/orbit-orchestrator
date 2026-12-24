@@ -72,6 +72,7 @@ export function panelElement() {
         <div class="p-meta"></div>
       </div>
       <a class="p-board btn" hidden title="Show this session on its project's board">Board</a>
+      <button class="p-resume btn" type="button" hidden title="Copies the command that continues this chat in a terminal">Copy resume command</button>
       <a class="p-open btn" hidden title="Open this chat in the Claude app">Open in Claude</a>
       <button class="p-close icon-btn" aria-label="Close">
         <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>
@@ -89,6 +90,13 @@ export function panelElement() {
     </div>
     <button class="p-jump" hidden>New messages</button>
   ` });
+}
+
+/** Quoted so that a folder's name can only ever be a folder's name. */
+export function resumeCommand({ id, cwd }) {
+  if (!/^[\w-]+$/.test(id) || !cwd || /[\r\n]/.test(cwd)) return null;
+  const windows = /^([A-Za-z]:|\\\\)/.test(cwd);
+  return windows ? `cd '${cwd.replaceAll("'", "''")}'; claude --resume ${id}` : `cd '${cwd.replaceAll("'", "'\\''")}' && claude --resume ${id}`;
 }
 
 export class ChatPanel {
@@ -111,11 +119,13 @@ export class ChatPanel {
     this.$jump = $('.p-jump', root);
     this.$thinking = $('.p-thinking', root);
     this.$open = $('.p-open', root);
+    this.$resume = $('.p-resume', root);
     this.$board = $('.p-board', root);
     this.$agents = $('.p-agents', root);
     this.$pending = $('.p-pending', root);
 
     $('.p-close', root).addEventListener('click', () => this.close());
+    this.$resume.addEventListener('click', () => this.copyResume());
     this.$earlier.addEventListener('click', () => this.loadEarlier());
     this.$jump.addEventListener('click', () => { this.scrollBottom(); this.$jump.hidden = true; });
     this.$chat.addEventListener('scroll', () => { if (this.distanceFromBottom() < 40) this.$jump.hidden = true; });
@@ -151,6 +161,14 @@ export class ChatPanel {
     this.$earlier.hidden = page.before == null;
     this.scrollBottom();
     this.ws.subscribe(info.id, page.liveFrom);
+  }
+
+  async copyResume() {
+    let done = 'Copied';
+    try { await navigator.clipboard.writeText(this.resume); } catch { done = 'Could not copy'; }
+    this.$resume.textContent = done;
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = setTimeout(() => { this.$resume.textContent = 'Copy resume command'; }, 2000);
   }
 
   updateHeader(info) {
@@ -202,6 +220,9 @@ export class ChatPanel {
     if (link) this.$open.href = link;
     this.$open.textContent = info.boss ? 'Write to the boss' : 'Open in Claude';
     this.$open.classList.toggle('primary', !!info.boss);
+    // A chat that isn't in the Claude app was started in a terminal or editor: continue it there.
+    this.resume = !link && info.kind === 'session' ? resumeCommand(info) : null;
+    this.$resume.hidden = !this.resume;
 
     // Whatever the session is waiting on goes on top, so it is seen without scrolling.
     const pq = info.pendingQuestion;

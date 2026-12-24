@@ -300,3 +300,18 @@ body.panel-open .legend { display: none; }
 @media (max-width: 1240px) { .bar { gap: 12px; } .conn, .bar .search kbd { display: none; } }
 @media (max-width: 1080px) { .bar { gap: 9px; } .brand-2 { display: none; } .filters button { padding: 5px 8px; } .boss-btn { padding: 0 10px; } }
 @media (max-width: 880px) { .filters .n { display: none; } }
+
+/* ---------- grouping, hiding, nothing to show ---------- */
+.ar { bottom: 62px; }
+.ar-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+.ar-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-row .link, .ar-off { flex: none; }
+.ar-off { color: var(--muted); }
+.cz-map { display: flex; gap: 8px; }
+.cz-map .btn:first-child { flex: 1; }
+.cz > input[type=text] { flex: none; height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 13px; }
+.cz .pp-grid { flex: none; max-height: 330px; }
+.nothing { position: absolute; inset: 0; margin: auto; width: min(440px, calc(100% - 40px)); height: fit-content; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.nothing h2 { margin: 0 0 8px; font-size: 20px; color: var(--text); }
+.nothing ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--text); }
+.nothing li { overflow-wrap: anywhere; }

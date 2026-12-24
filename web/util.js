@@ -52,7 +52,7 @@ export function fullTime(iso) {
 
 export function shortPath(p) {
   if (!p) return '';
-  const m = /^(\/Users\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)/.exec(p);
+  const m = /^(\/Users\/[^/]+|\/home\/[^/]+|\/root|[A-Za-z]:\\Users\\[^\\]+)(?=[\\/]|$)/.exec(p);
   return m ? '~' + p.slice(m[0].length) : p;
 }
 

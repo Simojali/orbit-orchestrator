@@ -7,7 +7,8 @@ import {
   readSessionSummary, computeStatus, readMessagesPage, readForward,
   encodeProjectPath, matchProjectPath, toDisplayItem,
 } from '../server/sessions/reader.js';
-import { SessionStore, projectRoot } from '../server/sessions/store.js';
+import { SessionStore } from '../server/sessions/store.js';
+import { projectRoot } from '../server/sessions/places.js';
 
 // ---------- fixture helpers ----------
 
